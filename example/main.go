@@ -5,27 +5,64 @@ import (
 	"fmt"
 	"log"
 	"math/big"
+	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
+	"github.com/joho/godotenv"
 	"github.com/khennati22/accountpool"
 )
 
 func main() {
-	rpcUrl := "ws://localhost:8548"
-	// Quick automatic mode demonstration
+	// Load environment variables from .env file
+	if err := godotenv.Load(); err != nil {
+		log.Printf("Warning: Could not load .env file: %v", err)
+	}
+
+	// Get configuration from environment variables
+	rpcUrl := getEnvOrDefault("RPC_URL", "ws://localhost:8548")
+	updateModeStr := getEnvOrDefault("UPDATE_MODE", "manual")
+	maxRetries := getEnvIntOrDefault("MAX_RETRIES", 3)
+	requestTimeoutStr := getEnvOrDefault("REQUEST_TIMEOUT", "30s")
+	usedCycleTimeout := getEnvIntOrDefault("USED_CYCLE_TIMEOUT", 2)
+	pendingCycleTimeout := getEnvIntOrDefault("PENDING_CYCLE_TIMEOUT", 10)
+	autoReplaceStuckTx := getEnvBoolOrDefault("AUTO_REPLACE_STUCK_TX", false)
+
+	// Parse update mode
+	var updateMode accountpool.UpdateMode
+	switch strings.ToLower(updateModeStr) {
+	case "automatic":
+		updateMode = accountpool.UpdateModeAutomatic
+	case "manual":
+		updateMode = accountpool.UpdateModeManual
+	case "timer":
+		updateMode = accountpool.UpdateModeTimer
+	default:
+		updateMode = accountpool.UpdateModeManual
+	}
+
+	// Parse request timeout
+	requestTimeout, err := time.ParseDuration(requestTimeoutStr)
+	if err != nil {
+		log.Printf("Warning: Invalid REQUEST_TIMEOUT format, using default 30s: %v", err)
+		requestTimeout = 30 * time.Second
+	}
+
+	// Create account pool
 	pool := accountpool.NewAccountPool()
 
-	// Update mode
-	var updateMode = accountpool.UpdateModeManual
-
 	config := &accountpool.Config{
-		RPCUrl:         rpcUrl, // Replace with your WebSocket URL
-		UpdateMode:     updateMode,
-		MaxRetries:     3,
-		RequestTimeout: 30 * time.Second,
-		Logger:         nil, // use default logger
+		RPCUrl:              rpcUrl,
+		UpdateMode:          updateMode,
+		MaxRetries:          maxRetries,
+		RequestTimeout:      requestTimeout,
+		UsedCycleTimeout:    usedCycleTimeout,
+		PendingCycleTimeout: pendingCycleTimeout,
+		AutoReplaceStuckTx:  autoReplaceStuckTx,
+		Logger:              nil, // use default logger
 	}
 
 	ctx := context.Background()
@@ -34,7 +71,7 @@ func main() {
 	}
 	defer pool.Close()
 
-	fmt.Println("✓ Pool initialized in automatic mode")
+	fmt.Printf("✓ Pool initialized in %s mode\n", updateMode.String())
 
 	// Register callback to see updates
 	updateCount := 0
@@ -48,22 +85,32 @@ func main() {
 			update.PendingNonce)
 	})
 
-	// Add demo accounts (these will fail validation but that's ok for demo)
-	privateKeys := []string{
-		"0xaa5ba890f895b0ef85bdb5645d4565005f926fadf359c5a61e106e401554d1c1",
-		"0x1ec051de01db56c36986f043278814b2f2ff3d9c0b9b8472ae7c4176b7b8f5af",
-		"0x951dd95a2d588d93527d4ebd982d74763b537bb36a96759dcedfedb3af754292",
-		"0x9861776070d9a4e7ab9979a526eb73c4ff7b509bf0d5db1ce9d6e5c65f5f38a3",
-	}
-	addresses := []string{
-		"0x9fC27474D53f8765e3196B40165D92Ec8f8c2731",
-		"0x9Af728C75e9D5e972b7f5EE7698A7eE9D15eC752",
-		"0x9d6503E65D4C3F39000345A4f85Ec703E17779E7",
-		"0x98DB2DC80F72EF0CE8f82C720b463D11d1abE6f4",
+	// Get accounts from environment variables
+	privateKeysStr := os.Getenv("PRIVATE_KEYS")
+	addressesStr := os.Getenv("ADDRESSES")
+
+	if privateKeysStr == "" || addressesStr == "" {
+		log.Fatalf("PRIVATE_KEYS and ADDRESSES environment variables are required")
 	}
 
+	privateKeys := strings.Split(privateKeysStr, ",")
+	addresses := strings.Split(addressesStr, ",")
+
+	// Trim whitespace from all keys and addresses
+	for i := range privateKeys {
+		privateKeys[i] = strings.TrimSpace(privateKeys[i])
+	}
+	for i := range addresses {
+		addresses[i] = strings.TrimSpace(addresses[i])
+	}
+
+	if len(privateKeys) != len(addresses) {
+		log.Fatalf("Number of private keys (%d) must match number of addresses (%d)", len(privateKeys), len(addresses))
+	}
+
+	fmt.Printf("📝 Adding %d accounts from environment variables...\n", len(privateKeys))
 	if err := pool.AddAccounts(privateKeys, addresses); err != nil {
-		fmt.Printf("📝 Note: Demo accounts failed validation (expected): %v\n", err)
+		fmt.Printf("📝 Note: Some accounts failed validation: %v\n", err)
 	}
 
 	// Start monitoring in separate goroutine
@@ -72,27 +119,65 @@ func main() {
 	}
 	defer pool.StopMonitoring()
 
-	// listen new header with new ethereum RPC client
-	client, err := ethclient.Dial(rpcUrl)
-	if err != nil {
-		log.Fatalf("Failed to dial Ethereum RPC client: %v", err)
-	}
-	headerChan := make(chan *types.Header)
-	sub, err := client.SubscribeNewHead(ctx, headerChan)
-	if err != nil {
-		log.Fatalf("Failed to subscribe to new headers: %v", err)
-	}
-	defer sub.Unsubscribe()
+	fmt.Printf("📡 Started %s monitoring mode - waiting for update signals\n", updateMode.String())
 
-	// listen new header
-	for {
-		header := <-headerChan
-		fmt.Printf("New header: %+v\n", header)
-		pool.TriggerUpdate()
+	// For manual mode, we need to trigger updates manually
+	if updateMode == accountpool.UpdateModeManual {
+		// listen new header with new ethereum RPC client
+		client, err := ethclient.Dial(rpcUrl)
+		if err != nil {
+			log.Fatalf("Failed to dial Ethereum RPC client: %v", err)
+		}
+		defer client.Close()
+
+		headerChan := make(chan *types.Header)
+		sub, err := client.SubscribeNewHead(ctx, headerChan)
+		if err != nil {
+			log.Fatalf("Failed to subscribe to new headers: %v", err)
+		}
+		defer sub.Unsubscribe()
+
+		// listen new header and trigger manual updates
+		for {
+			header := <-headerChan
+			fmt.Printf("🔔 New header: Block %s - triggering update\n", header.Number.String())
+			if err := pool.TriggerUpdate(); err != nil {
+				log.Printf("Error triggering update: %v", err)
+			}
+		}
+	} else {
+		// For automatic or timer mode, just wait
+		select {}
 	}
 }
 
 func formatEther(wei *big.Int) string {
 	ether := new(big.Float).Quo(new(big.Float).SetInt(wei), big.NewFloat(1e18))
 	return ether.Text('f', 4)
+}
+
+// Helper functions for environment variables
+func getEnvOrDefault(key, defaultValue string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return defaultValue
+}
+
+func getEnvIntOrDefault(key string, defaultValue int) int {
+	if value := os.Getenv(key); value != "" {
+		if intValue, err := strconv.Atoi(value); err == nil {
+			return intValue
+		}
+	}
+	return defaultValue
+}
+
+func getEnvBoolOrDefault(key string, defaultValue bool) bool {
+	if value := os.Getenv(key); value != "" {
+		if boolValue, err := strconv.ParseBool(value); err == nil {
+			return boolValue
+		}
+	}
+	return defaultValue
 }
