@@ -102,16 +102,15 @@ func (am *AccountManager) Initialize(ctx context.Context, config *Config) error 
 }
 
 // AddAccounts adds accounts to the pool after validating private key-address pairs
-func (am *AccountManager) AddAccounts(privateKeys, addresses []string) error {
-	if len(privateKeys) != len(addresses) {
-		return NewAccountPoolError(ErrTypeInvalidCriteria,
-			fmt.Sprintf("number of private keys (%d) does not match number of addresses (%d)", len(privateKeys), len(addresses)), nil)
+func (am *AccountManager) AddAccounts(privateKeys []string) error {
+	if len(privateKeys) == 0 {
+		return NewAccountPoolError(ErrTypeInvalidCriteria, "no private keys provided", nil)
 	}
 
 	// Validate all key-address pairs first and collect validated data
 	validatedAccounts := make([]*Account, 0, len(privateKeys))
 	for i, privKey := range privateKeys {
-		privateKey, address, err := ValidatePrivateKeyAddress(privKey, addresses[i])
+		privateKey, address, err := ValidatePrivateKeyAddress(privKey)
 		if err != nil {
 			return fmt.Errorf("validation failed for account %d: %w", i, err)
 		}
@@ -135,6 +134,17 @@ func (am *AccountManager) AddAccounts(privateKeys, addresses []string) error {
 
 	// Initial update of account states
 	return am.UpdateAccountStates(am.ctx)
+}
+
+// GetAllAddresses returns all accounts in the pool
+func (am *AccountManager) GetAllAddresses() []common.Address {
+	am.mu.RLock()
+	defer am.mu.RUnlock()
+	addresses := make([]common.Address, 0, len(am.accounts))
+	for addr := range am.accounts {
+		addresses = append(addresses, addr)
+	}
+	return addresses
 }
 
 // GetAccounts returns accounts that match the selection criteria

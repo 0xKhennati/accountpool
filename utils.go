@@ -12,8 +12,8 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 )
 
-// ValidatePrivateKeyAddress validates that a private key matches the given address
-func ValidatePrivateKeyAddress(privateKeyHex, address string) (*ecdsa.PrivateKey, common.Address, error) {
+// ValidatePrivateKeyAddress generate he private key and common.Address from the private key hex string
+func ValidatePrivateKeyAddress(privateKeyHex string) (*ecdsa.PrivateKey, common.Address, error) {
 	// Remove "0x" prefix if present
 	privateKeyHex = strings.TrimPrefix(privateKeyHex, "0x")
 	privateKeyHex = strings.TrimPrefix(privateKeyHex, "0X")
@@ -32,13 +32,6 @@ func ValidatePrivateKeyAddress(privateKeyHex, address string) (*ecdsa.PrivateKey
 	}
 
 	derivedAddress := crypto.PubkeyToAddress(*publicKeyECDSA)
-	providedAddress := common.HexToAddress(address)
-
-	// Compare addresses
-	if derivedAddress != providedAddress {
-		return nil, common.Address{}, NewAccountPoolError(ErrTypeAddressMismatch,
-			fmt.Sprintf("address mismatch: provided %s, derived %s", providedAddress.Hex(), derivedAddress.Hex()), nil)
-	}
 
 	return privateKey, derivedAddress, nil
 }

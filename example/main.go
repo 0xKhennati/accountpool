@@ -87,29 +87,20 @@ func main() {
 
 	// Get accounts from environment variables
 	privateKeysStr := os.Getenv("PRIVATE_KEYS")
-	addressesStr := os.Getenv("ADDRESSES")
 
-	if privateKeysStr == "" || addressesStr == "" {
-		log.Fatalf("PRIVATE_KEYS and ADDRESSES environment variables are required")
+	if len(privateKeysStr) == 0 {
+		log.Fatalf("PRIVATE_KEYS environment variable is not set")
 	}
 
 	privateKeys := strings.Split(privateKeysStr, ",")
-	addresses := strings.Split(addressesStr, ",")
 
 	// Trim whitespace from all keys and addresses
 	for i := range privateKeys {
 		privateKeys[i] = strings.TrimSpace(privateKeys[i])
 	}
-	for i := range addresses {
-		addresses[i] = strings.TrimSpace(addresses[i])
-	}
-
-	if len(privateKeys) != len(addresses) {
-		log.Fatalf("Number of private keys (%d) must match number of addresses (%d)", len(privateKeys), len(addresses))
-	}
 
 	fmt.Printf("📝 Adding %d accounts from environment variables...\n", len(privateKeys))
-	if err := pool.AddAccounts(privateKeys, addresses); err != nil {
+	if err := pool.AddAccounts(privateKeys); err != nil {
 		fmt.Printf("📝 Note: Some accounts failed validation: %v\n", err)
 	}
 
