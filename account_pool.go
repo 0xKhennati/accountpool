@@ -315,6 +315,8 @@ func (am *AccountManager) UpdateAccountStates(ctx context.Context) error {
 			continue
 		}
 
+		var changed bool
+
 		account.mu.Lock()
 		account.Balance = update.Balance
 		account.Nonce.Confirmed = update.Nonce
@@ -330,6 +332,7 @@ func (am *AccountManager) UpdateAccountStates(ctx context.Context) error {
 				account.LastGas = nil      // Clear gas price when no pending transactions
 				account.UsedCounter = 0    // Reset counter
 				account.PendingCounter = 0 // Reset pending counter
+				changed = true
 
 			case Used:
 				// Account is Used but no pending tx - increment counter
@@ -344,6 +347,7 @@ func (am *AccountManager) UpdateAccountStates(ctx context.Context) error {
 					account.State = Available
 					account.UsedCounter = 0
 					account.LastGas = nil // Clear any stale gas price info
+					changed = true
 				}
 
 			case Available:
@@ -358,12 +362,14 @@ func (am *AccountManager) UpdateAccountStates(ctx context.Context) error {
 				account.State = Pending
 				account.UsedCounter = 0    // Reset counter
 				account.PendingCounter = 0 // Reset pending counter (start counting from 0)
+				changed = true
 
 			case Used:
 				// Used account now has pending transaction - move to Pending
 				account.State = Pending
 				account.UsedCounter = 0    // Reset counter
 				account.PendingCounter = 0 // Reset pending counter (start counting from 0)
+				changed = true
 
 			case Pending:
 				// Already pending, increment pending counter
@@ -386,13 +392,16 @@ func (am *AccountManager) UpdateAccountStates(ctx context.Context) error {
 						am.logger.Info().Msg("Consider calling ReplaceStuckTransaction() or CancelStuckTransaction()")
 					}
 				}
+				changed = true
 			}
 		}
 		account.mu.Unlock()
 
-		// Notify callbacks
-		for _, callback := range am.callbacks {
-			callback(update)
+		if changed {
+			// Notify callbacks if account state changed
+			for _, callback := range am.callbacks {
+				callback(update)
+			}
 		}
 	}
 
