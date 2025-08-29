@@ -400,7 +400,7 @@ func (am *AccountManager) UpdateAccountStates(ctx context.Context) error {
 		if changed {
 			// Notify callbacks if account state changed
 			for _, callback := range am.callbacks {
-				callback(update)
+				callback(account)
 			}
 		}
 	}

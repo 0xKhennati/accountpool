@@ -74,15 +74,15 @@ func main() {
 	fmt.Printf("✓ Pool initialized in %s mode\n", updateMode.String())
 
 	// Register callback to see updates
-	updateCount := 0
-	pool.RegisterUpdateCallback(func(update *accountpool.AccountUpdate) {
-		updateCount++
-		fmt.Printf("📊 Update #%d - Account %s: Balance=%s ETH, Nonce=%d→%d\n",
-			updateCount,
-			update.Address.Hex()[:10]+"...",
-			formatEther(update.Balance),
-			update.Nonce,
-			update.PendingNonce)
+	pool.RegisterUpdateCallback(func(acc *accountpool.Account) {
+		fmt.Printf("📊 Update Account %s: Balance=%s POL, Nonce=%d→%d UsedCounter=%d PendingCounter=%d\n",
+
+			acc.Address.Hex()[:10]+"...",
+			formatEther(acc.Balance),
+			acc.Nonce.Confirmed,
+			acc.Nonce.Pending,
+			acc.UsedCounter,
+			acc.PendingCounter)
 	})
 
 	// Get accounts from environment variables

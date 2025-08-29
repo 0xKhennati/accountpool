@@ -165,4 +165,4 @@ type EthereumClient interface {
 }
 
 // UpdateCallback is a function type for account update notifications
-type UpdateCallback func(*AccountUpdate)
+type UpdateCallback func(*Account)
