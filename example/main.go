@@ -18,19 +18,19 @@ import (
 
 func main() {
 
-	// logger := accountpool.NewLogger(accountpool.LoggerConfig{
-	// 	Level:      zerolog.InfoLevel,
-	// 	Output:     os.Stdout,
-	// 	Pretty:     true,
-	// 	TimeFormat: time.RFC3339,
-	// 	Service:    "accountpool",
-	// })
-	logger := zerolog.New(os.Stdout).
-		Level(zerolog.InfoLevel).
-		With().
-		Timestamp().
-		Str("service", "arbitrage-bot").
-		Logger()
+	logger := accountpool.NewLogger(accountpool.LoggerConfig{
+		Level:      zerolog.InfoLevel,
+		Output:     os.Stdout,
+		Pretty:     true,
+		TimeFormat: time.RFC3339,
+		Service:    "arbitrage-bot",
+	})
+	// logger := zerolog.New(os.Stdout).
+	// 	Level(zerolog.InfoLevel).
+	// 	With().
+	// 	Timestamp().
+	// 	Str("service", "arbitrage-bot").
+	// 	Logger()
 
 	accountPoolLogger := logger.
 		Level(zerolog.DebugLevel). // Different level!
