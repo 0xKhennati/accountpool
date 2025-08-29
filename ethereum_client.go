@@ -2,13 +2,13 @@ package accountpool
 
 import (
 	"context"
-	"fmt"
 	"math/big"
 	"strings"
 	"time"
 
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/rpc"
 )
@@ -132,11 +132,10 @@ func (c *EthereumRPCClient) SendRawTransaction(ctx context.Context, signedTx []b
 	defer cancel()
 
 	// Convert signed transaction bytes to hex string
-	txHex := fmt.Sprintf("0x%x", signedTx)
-
+	raw := hexutil.Encode(signedTx)
 	// Send raw transaction using RPC call
 	var txHash string
-	err := c.rpcClient.CallContext(ctx, &txHash, "eth_sendRawTransaction", txHex)
+	err := c.rpcClient.CallContext(ctx, &txHash, "eth_sendRawTransaction", raw)
 	if err != nil {
 		return "", NewAccountPoolError(ErrTypeRPCFailure, "failed to send raw transaction", err)
 	}

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"math/big"
 	"os"
@@ -18,9 +17,17 @@ import (
 )
 
 func main() {
+
+	logger := accountpool.NewLogger(accountpool.LoggerConfig{
+		Level:      zerolog.InfoLevel,
+		Output:     os.Stdout,
+		Pretty:     true,
+		TimeFormat: time.RFC3339,
+		Service:    "accountpool",
+	})
 	// Load environment variables from .env file
 	if err := godotenv.Load(); err != nil {
-		log.Printf("Warning: Could not load .env file: %v", err)
+		logger.Warn().Err(err).Msg("Could not load .env file")
 	}
 
 	// Get configuration from environment variables
@@ -47,20 +54,12 @@ func main() {
 	// Parse request timeout
 	requestTimeout, err := time.ParseDuration(requestTimeoutStr)
 	if err != nil {
-		log.Printf("Warning: Invalid REQUEST_TIMEOUT format, using default 30s: %v", err)
+		logger.Warn().Err(err).Msg("Invalid REQUEST_TIMEOUT format")
 		requestTimeout = 30 * time.Second
 	}
 
 	// Create account pool
 	pool := accountpool.NewAccountPool()
-
-	logger := accountpool.NewLogger(accountpool.LoggerConfig{
-		Level:      zerolog.InfoLevel,
-		Output:     os.Stdout,
-		Pretty:     true,
-		TimeFormat: time.RFC3339,
-		Service:    "accountpool",
-	})
 
 	config := &accountpool.Config{
 		RPCUrl:              rpcUrl,
@@ -78,7 +77,10 @@ func main() {
 	}
 	defer pool.Close()
 
-	logger.Info().Msg("Pool initialized in " + updateMode.String() + " mode")
+	logger.Info().
+		Str("update_mode", updateMode.String()).
+		Msg("Pool initialized")
+
 	// Register callback to see updates
 	pool.RegisterUpdateCallback(func(acc *accountpool.Account) {
 		logger.Info().
@@ -105,7 +107,8 @@ func main() {
 		privateKeys[i] = strings.TrimSpace(privateKeys[i])
 	}
 
-	fmt.Printf("📝 Adding %d accounts from environment variables...\n", len(privateKeys))
+	logger.Info().Msg("Adding " + strconv.Itoa(len(privateKeys)) + " accounts from environment variables...")
+
 	if err := pool.AddAccounts(privateKeys); err != nil {
 		logger.Error().Msg("Some accounts failed validation: " + err.Error())
 	}
@@ -115,8 +118,6 @@ func main() {
 		logger.Fatal().Err(err).Msg("Failed to start monitoring")
 	}
 	defer pool.StopMonitoring()
-
-	logger.Info().Msg("Started " + updateMode.String() + " monitoring mode - waiting for update signals")
 
 	// For manual mode, we need to trigger updates manually
 	if updateMode == accountpool.UpdateModeManual {
@@ -137,7 +138,10 @@ func main() {
 		// listen new header and trigger manual updates
 		for {
 			header := <-headerChan
-			logger.Info().Msg("New header: Block " + header.Number.String() + " - triggering update")
+			logger.Info().
+				Uint64("block_number", header.Number.Uint64()).
+				Msg("New header - triggering update")
+
 			if err := pool.TriggerUpdate(); err != nil {
 				logger.Error().Err(err).Msg("Error triggering update")
 			}

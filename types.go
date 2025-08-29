@@ -90,7 +90,7 @@ type Config struct {
 	UpdateInterval      time.Duration                                    // Time interval for timer mode updates and fallback when WebSocket fails (default: 12 seconds)
 	CustomUpdateFunc    func([]common.Address) ([]*AccountUpdate, error) // Optional batch function to update multiple accounts in one call - more efficient than individual RPC calls
 	MaxRetries          int                                              // Maximum number of retry attempts for failed RPC calls (default: 3)
-	RequestTimeout      time.Duration                                    // Timeout for individual RPC requests to prevent hanging calls (default: 30 seconds)
+	RequestTimeout      time.Duration                                    // Timeout for individual RPC requests to prevent hanging calls (default: 5 seconds) using local node is recommended
 	UsedCycleTimeout    int                                              // Number of update cycles before auto-releasing stuck Used accounts back to Available (default: 2)
 	PendingCycleTimeout int                                              // Number of update cycles before flagging Pending transactions as stuck and eligible for replacement (default: 10)
 	Logger              *zerolog.Logger                                  // Optional external logger instance - if nil, creates default logger with component="accountpool"

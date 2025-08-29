@@ -27,14 +27,21 @@ type AccountManager struct {
 	headerSub  ethereum.Subscription       // WebSocket subscription for new block headers - used in UpdateModeAutomatic
 	logger     zerolog.Logger              // Structured logger for debugging, info, warnings, and error messages
 	mu         sync.RWMutex                // Read-write mutex for thread-safe access to the accounts map and other shared state
+
+	// Thread safety for concurrent operations
+	cancelSemaphore chan struct{}           // Semaphore to limit concurrent cancellation operations
+	cancellingTx    map[common.Address]bool // Track addresses currently being cancelled to prevent duplicates
+	cancelMu        sync.Mutex              // Mutex for cancellingTx map
 }
 
 // NewAccountPool creates a new instance of AccountPool
 func NewAccountPool() *AccountManager {
 	return &AccountManager{
-		accounts:   make(map[common.Address]*Account),
-		callbacks:  make([]UpdateCallback, 0),
-		updateChan: make(chan struct{}, 100), // Buffered channel for update signals
+		accounts:        make(map[common.Address]*Account),
+		callbacks:       make([]UpdateCallback, 0),
+		updateChan:      make(chan struct{}, 100), // Buffered channel for update signals
+		cancelSemaphore: make(chan struct{}, 3),   // Allow max 3 concurrent cancellations
+		cancellingTx:    make(map[common.Address]bool),
 		// Logger will be set in Initialize based on config
 	}
 }
@@ -70,7 +77,7 @@ func (am *AccountManager) Initialize(ctx context.Context, config *Config) error 
 		config.MaxRetries = 3
 	}
 	if config.RequestTimeout == 0 {
-		config.RequestTimeout = 30 * time.Second
+		config.RequestTimeout = 5 * time.Second
 	}
 
 	// Default to automatic mode if not specified
@@ -132,6 +139,7 @@ func (am *AccountManager) AddAccounts(privateKeys []string) error {
 	}
 	am.mu.Unlock()
 
+	am.logger.Info().Int("count", len(validatedAccounts)).Msg("loaded accounts")
 	// Initial update of account states
 	return am.UpdateAccountStates(am.ctx)
 }
@@ -386,12 +394,7 @@ func (am *AccountManager) UpdateAccountStates(ctx context.Context) error {
 					// If auto-replace is enabled, we could trigger replacement here
 					// For now, just log the issue
 					am.logger.Info().Msg("Auto-replacement enabled - transaction should be replaced")
-					cancelHash, err := am.CancelStuckTransaction(account)
-					if err != nil {
-						am.logger.Error().Err(err).Msg("Failed to cancel stuck transaction")
-					} else {
-						am.logger.Info().Str("tx_hash", cancelHash).Msg("Stuck transaction cancelled")
-					}
+					go am.CancelStuckTransaction(account)
 				}
 				changed = true
 			}
@@ -524,10 +527,13 @@ func (am *AccountManager) StartMonitoring(ctx context.Context) error {
 	// Start appropriate monitoring based on update mode
 	switch am.config.UpdateMode {
 	case UpdateModeAutomatic:
+		am.logger.Info().Msg("Starting automatic monitoring mode")
 		go am.automaticMonitoringLoop(ctx)
 	case UpdateModeManual:
+		am.logger.Info().Msg("Starting manual monitoring mode")
 		go am.manualMonitoringLoop(ctx)
 	case UpdateModeTimer:
+		am.logger.Info().Msg("Starting timer monitoring mode")
 		go am.timerMonitoringLoop(ctx)
 	default:
 		am.monitoring = false
@@ -717,25 +723,68 @@ func (am *AccountManager) GetStuckPendingAccounts() ([]*Account, error) {
 }
 
 // CancelStuckTransaction cancels a stuck pending transaction by sending a 0-value transaction to self
-func (am *AccountManager) CancelStuckTransaction(account *Account) (string, error) {
+// This function is thread-safe and can be called from multiple goroutines
+func (am *AccountManager) CancelStuckTransaction(account *Account) {
+	// Check if this address is already being cancelled
+	am.cancelMu.Lock()
+	if am.cancellingTx[account.Address] {
+		am.cancelMu.Unlock()
+		am.logger.Debug().
+			Str("address", account.Address.Hex()).
+			Msg("Cancellation already in progress for this address")
+		return
+	}
+	am.cancellingTx[account.Address] = true
+	am.cancelMu.Unlock()
+
+	// Ensure we clean up the tracking when done
+	defer func() {
+		am.cancelMu.Lock()
+		delete(am.cancellingTx, account.Address)
+		am.cancelMu.Unlock()
+	}()
+
+	// Use semaphore to limit concurrent cancellations
+	select {
+	case am.cancelSemaphore <- struct{}{}:
+		// Got semaphore, proceed
+		defer func() { <-am.cancelSemaphore }()
+	case <-am.ctx.Done():
+		// Context cancelled, abort
+		return
+	default:
+		// Too many concurrent cancellations, skip this one
+		am.logger.Warn().
+			Str("address", account.Address.Hex()).
+			Msg("Too many concurrent cancellations, skipping")
+		return
+	}
 
 	account.mu.Lock()
 	defer account.mu.Unlock()
 
 	if account.State != Pending {
-		return "", fmt.Errorf("account %s is not in pending state (current: %s)", account.Address.Hex(), account.State.String())
+		return
 	}
 
 	if account.PendingCounter < am.config.PendingCycleTimeout {
-		return "", fmt.Errorf("account %s has only been pending for %d cycles (threshold: %d)",
-			account.Address.Hex(), account.PendingCounter, am.config.PendingCycleTimeout)
+		am.logger.Info().
+			Str("address", account.Address.Hex()).
+			Int("pending_counter", account.PendingCounter).
+			Int("pending_cycle_timeout", am.config.PendingCycleTimeout).
+			Msg("Account has not been stuck long enough")
+		return
 	}
 
+	// Create a timeout context for RPC calls to prevent hanging
+	rpcCtx, cancel := context.WithTimeout(am.ctx, am.config.RequestTimeout)
+	defer cancel()
+
 	// Get current network gas price
-	networkGasPrice, err := am.client.GetGasPrice(am.ctx)
+	networkGasPrice, err := am.client.GetGasPrice(rpcCtx)
 	if err != nil {
 		am.logger.Error().Err(err).Msg("Failed to get network gas price")
-		return "", fmt.Errorf("failed to get network gas price: %w", err)
+		return
 	}
 
 	// Calculate cancellation gas price (network price + 10%)
@@ -764,22 +813,24 @@ func (am *AccountManager) CancelStuckTransaction(account *Account) (string, erro
 	signedTx, err := types.SignTx(tx, types.HomesteadSigner{}, account.PrivateKey)
 	if err != nil {
 		am.logger.Error().Err(err).Msg("Failed to sign cancellation transaction")
-		return "", fmt.Errorf("failed to sign cancellation transaction: %w", err)
+		return
 	}
 
 	// Get raw transaction bytes
 	rawTx, err := signedTx.MarshalBinary()
 	if err != nil {
 		am.logger.Error().Err(err).Msg("Failed to marshal transaction")
-		return "", fmt.Errorf("failed to marshal transaction: %w", err)
+		return
 	}
 
 	// Send the cancellation transaction
-	txHash, err := am.client.SendRawTransaction(am.ctx, rawTx)
+	txHash, err := am.client.SendRawTransaction(rpcCtx, rawTx)
 	if err != nil {
 		am.logger.Error().Err(err).Msg("Failed to send cancellation transaction")
-		return "", fmt.Errorf("failed to send cancellation transaction: %w", err)
+		return
 	}
 
-	return txHash, nil
+	am.logger.Info().
+		Str("tx_hash", txHash).
+		Msg("Stuck transaction cancelled")
 }
