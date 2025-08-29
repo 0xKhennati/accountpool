@@ -103,7 +103,7 @@ func main() {
 
 	// Register callback to see updates
 	pool.RegisterUpdateCallback(func(acc *accountpool.Account) {
-		logger.Info().
+		accountPoolLogger.Debug().
 			Str("address", acc.Address.Hex()).
 			Str("balance", formatEther(acc.Balance)).
 			Uint64("nonce_confirmed", acc.Nonce.Confirmed).
