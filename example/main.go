@@ -18,13 +18,25 @@ import (
 
 func main() {
 
-	logger := accountpool.NewLogger(accountpool.LoggerConfig{
-		Level:      zerolog.InfoLevel,
-		Output:     os.Stdout,
-		Pretty:     true,
-		TimeFormat: time.RFC3339,
-		Service:    "accountpool",
-	})
+	// logger := accountpool.NewLogger(accountpool.LoggerConfig{
+	// 	Level:      zerolog.InfoLevel,
+	// 	Output:     os.Stdout,
+	// 	Pretty:     true,
+	// 	TimeFormat: time.RFC3339,
+	// 	Service:    "accountpool",
+	// })
+	logger := zerolog.New(os.Stdout).
+		Level(zerolog.InfoLevel).
+		With().
+		Timestamp().
+		Str("service", "arbitrage-bot").
+		Logger()
+
+	accountPoolLogger := logger.
+		Level(zerolog.DebugLevel). // Different level!
+		With().
+		Str("component", "accountpool").
+		Logger()
 	// Load environment variables from .env file
 	if err := godotenv.Load(); err != nil {
 		logger.Warn().Err(err).Msg("Could not load .env file")
@@ -76,7 +88,7 @@ func main() {
 		RequestTimeout:      requestTimeout,
 		UsedCycleTimeout:    usedCycleTimeout,
 		PendingCycleTimeout: pendingCycleTimeout,
-		Logger:              &logger,
+		Logger:              &accountPoolLogger,
 	}
 
 	ctx := context.Background()

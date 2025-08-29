@@ -60,12 +60,10 @@ func (am *AccountManager) Initialize(ctx context.Context, config *Config) error 
 	}
 
 	// Setup logger - use provided logger or create default
-	if config.Logger != nil {
-		// Use provided logger with component context
-		am.logger = config.Logger.With().Str("component", "accountpool").Logger()
-	} else {
-		// Create default logger with component context
+	if config.Logger == nil {
 		am.logger = log.With().Str("component", "accountpool").Logger()
+	} else {
+		am.logger = *config.Logger
 	}
 
 	// Set default values
@@ -144,7 +142,7 @@ func (am *AccountManager) AddAccounts(privateKeys []string) error {
 	}
 	am.mu.Unlock()
 
-	am.logger.Info().Int("count", len(validatedAccounts)).Msg("loaded accounts")
+	am.logger.Debug().Int("count", len(validatedAccounts)).Msg("loaded accounts")
 	// Initial update of account states
 	return am.UpdateAccountStates(am.ctx)
 }
@@ -353,7 +351,7 @@ func (am *AccountManager) UpdateAccountStates(ctx context.Context) error {
 				if account.UsedCounter >= am.config.UsedCycleTimeout {
 					// Account has been stuck in Used state too long
 					// This happens when transaction failed or wasn't broadcasted
-					am.logger.Warn().
+					am.logger.Debug().
 						Str("address", account.Address.Hex()).
 						Int("used_cycles", account.UsedCounter).
 						Msg("Account stuck in Used state, releasing to Available")
@@ -391,14 +389,14 @@ func (am *AccountManager) UpdateAccountStates(ctx context.Context) error {
 
 				// Check if transaction is stuck (pending too long)
 				if account.PendingCounter >= am.config.PendingCycleTimeout {
-					am.logger.Warn().
+					am.logger.Debug().
 						Str("address", account.Address.Hex()).
 						Int("pending_cycles", account.PendingCounter).
 						Msg("Pending transaction stuck - gas price too low?")
 
 					// If auto-replace is enabled, we could trigger replacement here
 					// For now, just log the issue
-					am.logger.Info().Msg("Auto-replacement enabled - transaction should be replaced")
+					am.logger.Debug().Msg("Auto-replacement enabled - transaction should be replaced")
 					go am.CancelStuckTransaction(account)
 				}
 				changed = true
@@ -532,13 +530,13 @@ func (am *AccountManager) StartMonitoring(ctx context.Context) error {
 	// Start appropriate monitoring based on update mode
 	switch am.config.UpdateMode {
 	case UpdateModeAutomatic:
-		am.logger.Info().Msg("Starting automatic monitoring mode")
+		am.logger.Debug().Msg("Starting automatic monitoring mode")
 		go am.automaticMonitoringLoop(ctx)
 	case UpdateModeManual:
-		am.logger.Info().Msg("Starting manual monitoring mode")
+		am.logger.Debug().Msg("Starting manual monitoring mode")
 		go am.manualMonitoringLoop(ctx)
 	case UpdateModeTimer:
-		am.logger.Info().Msg("Starting timer monitoring mode")
+		am.logger.Debug().Msg("Starting timer monitoring mode")
 		go am.timerMonitoringLoop(ctx)
 	default:
 		am.monitoring = false
@@ -645,7 +643,7 @@ func (am *AccountManager) automaticMonitoringLoop(ctx context.Context) {
 			am.mu.Unlock()
 		}()
 
-		am.logger.Info().Msg("Started automatic account monitoring via block headers")
+		am.logger.Debug().Msg("Started automatic account monitoring via block headers")
 
 		for {
 			select {
@@ -773,7 +771,7 @@ func (am *AccountManager) CancelStuckTransaction(account *Account) {
 	}
 
 	if account.PendingCounter < am.config.PendingCycleTimeout {
-		am.logger.Info().
+		am.logger.Debug().
 			Str("address", account.Address.Hex()).
 			Int("pending_counter", account.PendingCounter).
 			Int("pending_cycle_timeout", am.config.PendingCycleTimeout).
@@ -788,7 +786,7 @@ func (am *AccountManager) CancelStuckTransaction(account *Account) {
 	// Get current network gas price
 	networkGasPrice, err := am.client.GetGasPrice(rpcCtx)
 	if err != nil {
-		am.logger.Error().Err(err).Msg("Failed to get network gas price")
+		am.logger.Debug().Err(err).Msg("Failed to get network gas price")
 		return
 	}
 
@@ -816,7 +814,7 @@ func (am *AccountManager) CancelStuckTransaction(account *Account) {
 
 	// Use chain ID from config for EIP-155 compliance
 	if am.config.ChainID == nil {
-		am.logger.Error().Msg("Chain ID not configured - required for EIP-155 transaction signing")
+		am.logger.Debug().Msg("Chain ID not configured")
 		return
 	}
 
@@ -824,25 +822,25 @@ func (am *AccountManager) CancelStuckTransaction(account *Account) {
 	signer := types.NewEIP155Signer(am.config.ChainID)
 	signedTx, err := types.SignTx(tx, signer, account.PrivateKey)
 	if err != nil {
-		am.logger.Error().Err(err).Msg("Failed to sign cancellation transaction")
+		am.logger.Debug().Err(err).Msg("Failed to sign cancellation transaction")
 		return
 	}
 
 	// Get raw transaction bytes
 	rawTx, err := signedTx.MarshalBinary()
 	if err != nil {
-		am.logger.Error().Err(err).Msg("Failed to marshal transaction")
+		am.logger.Debug().Err(err).Msg("Failed to marshal transaction")
 		return
 	}
 
 	// Send the cancellation transaction
 	txHash, err := am.client.SendRawTransaction(rpcCtx, rawTx)
 	if err != nil {
-		am.logger.Error().Err(err).Msg("Failed to send cancellation transaction")
+		am.logger.Debug().Err(err).Msg("Failed to send cancellation transaction")
 		return
 	}
 
-	am.logger.Info().
+	am.logger.Debug().
 		Str("tx_hash", txHash).
 		Msg("Stuck transaction cancelled")
 }
