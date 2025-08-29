@@ -24,6 +24,7 @@ This example demonstrates how to use the AccountPool package with environment va
 | Variable | Description | Default | Example |
 |----------|-------------|---------|---------|
 | `RPC_URL` | Ethereum RPC endpoint | `ws://localhost:8548` | `wss://polygon-mainnet.g.alchemy.com/v2/KEY` |
+| `CHAIN_ID` | Blockchain chain ID for EIP-155 | `1` | `137` (Polygon), `56` (BSC), `42161` (Arbitrum) |
 | `PRIVATE_KEYS` | Comma-separated private keys | Required | `0xabc...,0xdef...` |
 | `ADDRESSES` | Comma-separated addresses | Required | `0x123...,0x456...` |
 | `UPDATE_MODE` | Update trigger mode | `manual` | `automatic`, `manual`, `timer` |

@@ -80,6 +80,11 @@ func (am *AccountManager) Initialize(ctx context.Context, config *Config) error 
 		config.RequestTimeout = 5 * time.Second
 	}
 
+	// Validate required ChainID for EIP-155 transaction signing
+	if config.ChainID == nil {
+		return NewAccountPoolError(ErrTypeInvalidConfig, "ChainID is required for EIP-155 transaction signing", nil)
+	}
+
 	// Default to automatic mode if not specified
 	if config.UpdateMode != UpdateModeManual && config.UpdateMode != UpdateModeTimer {
 		config.UpdateMode = UpdateModeAutomatic
@@ -809,8 +814,15 @@ func (am *AccountManager) CancelStuckTransaction(account *Account) {
 		nil,             // No data
 	)
 
-	// Sign the transaction
-	signedTx, err := types.SignTx(tx, types.HomesteadSigner{}, account.PrivateKey)
+	// Use chain ID from config for EIP-155 compliance
+	if am.config.ChainID == nil {
+		am.logger.Error().Msg("Chain ID not configured - required for EIP-155 transaction signing")
+		return
+	}
+
+	// Sign the transaction with EIP-155 (replay protection)
+	signer := types.NewEIP155Signer(am.config.ChainID)
+	signedTx, err := types.SignTx(tx, signer, account.PrivateKey)
 	if err != nil {
 		am.logger.Error().Err(err).Msg("Failed to sign cancellation transaction")
 		return

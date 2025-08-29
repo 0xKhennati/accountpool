@@ -86,6 +86,7 @@ func (um UpdateMode) String() string {
 // Config holds the configuration for the account pool
 type Config struct {
 	RPCUrl              string                                           // Ethereum RPC URL (supports http://, https://, ws://, wss://) - e.g., "https://mainnet.infura.io/v3/KEY"
+	ChainID             *big.Int                                         // Blockchain chain ID for EIP-155 transaction signing (1=Ethereum, 137=Polygon, 56=BSC)
 	UpdateMode          UpdateMode                                       // How to trigger account updates: Automatic (WebSocket), Manual (channel), or Timer (interval)
 	UpdateInterval      time.Duration                                    // Time interval for timer mode updates and fallback when WebSocket fails (default: 12 seconds)
 	CustomUpdateFunc    func([]common.Address) ([]*AccountUpdate, error) // Optional batch function to update multiple accounts in one call - more efficient than individual RPC calls

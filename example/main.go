@@ -32,11 +32,18 @@ func main() {
 
 	// Get configuration from environment variables
 	rpcUrl := getEnvOrDefault("RPC_URL", "ws://localhost:8548")
+	chainIDStr := getEnvOrDefault("CHAIN_ID", "1") // Default to Ethereum mainnet
 	updateModeStr := getEnvOrDefault("UPDATE_MODE", "manual")
 	maxRetries := getEnvIntOrDefault("MAX_RETRIES", 3)
 	requestTimeoutStr := getEnvOrDefault("REQUEST_TIMEOUT", "30s")
 	usedCycleTimeout := getEnvIntOrDefault("USED_CYCLE_TIMEOUT", 2)
 	pendingCycleTimeout := getEnvIntOrDefault("PENDING_CYCLE_TIMEOUT", 10)
+
+	// Parse chain ID
+	chainID, success := new(big.Int).SetString(chainIDStr, 10)
+	if !success {
+		log.Fatalf("Invalid CHAIN_ID format: %s", chainIDStr)
+	}
 
 	// Parse update mode
 	var updateMode accountpool.UpdateMode
@@ -63,6 +70,7 @@ func main() {
 
 	config := &accountpool.Config{
 		RPCUrl:              rpcUrl,
+		ChainID:             chainID,
 		UpdateMode:          updateMode,
 		MaxRetries:          maxRetries,
 		RequestTimeout:      requestTimeout,
