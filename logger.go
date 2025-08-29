@@ -35,9 +35,11 @@ func NewLogger(config LoggerConfig) zerolog.Logger {
 
 	if config.Pretty {
 		// Create pretty console writer
+
 		consoleWriter := zerolog.ConsoleWriter{
 			Out:        config.Output,
 			TimeFormat: config.TimeFormat,
+			NoColor:    false,
 		}
 		logger = zerolog.New(consoleWriter)
 	} else {
@@ -54,26 +56,4 @@ func NewLogger(config LoggerConfig) zerolog.Logger {
 	}
 
 	return context.Logger()
-}
-
-// NewDefaultLogger creates a logger with sensible defaults for development
-func NewDefaultLogger() zerolog.Logger {
-	return NewLogger(LoggerConfig{
-		Level:      zerolog.InfoLevel,
-		Output:     os.Stdout,
-		Pretty:     true,
-		TimeFormat: "15:04:05",
-		Service:    "",
-	})
-}
-
-// NewProductionLogger creates a logger optimized for production use
-func NewProductionLogger(service string) zerolog.Logger {
-	return NewLogger(LoggerConfig{
-		Level:      zerolog.InfoLevel,
-		Output:     os.Stdout,
-		Pretty:     false, // JSON format for production
-		TimeFormat: time.RFC3339,
-		Service:    service,
-	})
 }

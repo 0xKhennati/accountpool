@@ -381,15 +381,16 @@ func (am *AccountManager) UpdateAccountStates(ctx context.Context) error {
 					am.logger.Warn().
 						Str("address", account.Address.Hex()).
 						Int("pending_cycles", account.PendingCounter).
-						Bool("auto_replace", am.config.AutoReplaceStuckTx).
 						Msg("Pending transaction stuck - gas price too low?")
 
 					// If auto-replace is enabled, we could trigger replacement here
 					// For now, just log the issue
-					if am.config.AutoReplaceStuckTx {
-						am.logger.Info().Msg("Auto-replacement enabled - transaction should be replaced")
+					am.logger.Info().Msg("Auto-replacement enabled - transaction should be replaced")
+					cancelHash, err := am.CancelStuckTransaction(account)
+					if err != nil {
+						am.logger.Error().Err(err).Msg("Failed to cancel stuck transaction")
 					} else {
-						am.logger.Info().Msg("Consider calling ReplaceStuckTransaction() or CancelStuckTransaction()")
+						am.logger.Info().Str("tx_hash", cancelHash).Msg("Stuck transaction cancelled")
 					}
 				}
 				changed = true
@@ -715,116 +716,20 @@ func (am *AccountManager) GetStuckPendingAccounts() ([]*Account, error) {
 	return stuckAccounts, nil
 }
 
-// ReplaceStuckTransaction replaces a stuck pending transaction with higher gas price
-func (am *AccountManager) ReplaceStuckTransaction(address common.Address, newGasPrice *GasPrice) (string, error) {
-	am.mu.RLock()
-	account, exists := am.accounts[address]
-	am.mu.RUnlock()
-
-	if !exists {
-		return "", ErrAccountNotFound
-	}
-
-	account.mu.Lock()
-	defer account.mu.Unlock()
-
-	if account.State != Pending {
-		return "", fmt.Errorf("account %s is not in pending state (current: %s)", address.Hex(), account.State.String())
-	}
-
-	if account.PendingCounter < am.config.PendingCycleTimeout {
-		return "", fmt.Errorf("account %s has only been pending for %d cycles (threshold: %d)",
-			address.Hex(), account.PendingCounter, am.config.PendingCycleTimeout)
-	}
-
-	// Validate that new gas price is higher than existing
-	if account.LastGas != nil {
-		if newGasPrice.Legacy != nil && account.LastGas.Legacy != nil {
-			if newGasPrice.Legacy.Cmp(account.LastGas.Legacy) <= 0 {
-				return "", fmt.Errorf("new gas price (%s) must be higher than existing (%s)",
-					newGasPrice.Legacy.String(), account.LastGas.Legacy.String())
-			}
-		}
-		if newGasPrice.MaxFee != nil && account.LastGas.MaxFee != nil {
-			if newGasPrice.MaxFee.Cmp(account.LastGas.MaxFee) <= 0 {
-				return "", fmt.Errorf("new max fee (%s) must be higher than existing (%s)",
-					newGasPrice.MaxFee.String(), account.LastGas.MaxFee.String())
-			}
-		}
-	}
-
-	am.logger.Info().
-		Str("address", address.Hex()).
-		Int("pending_cycles", account.PendingCounter).
-		Msg("Replacing stuck transaction with higher gas price")
-
-	// Get current network gas price for comparison
-	networkGasPrice, err := am.client.GetGasPrice(am.ctx)
-	if err != nil {
-		am.logger.Warn().Err(err).Msg("Failed to get network gas price, using provided gas price")
-	} else {
-		// Ensure new gas price is at least network price + 5%
-		minGasPrice := new(big.Int).Add(networkGasPrice, new(big.Int).Div(networkGasPrice, big.NewInt(20))) // +5%
-		if newGasPrice.Legacy != nil && newGasPrice.Legacy.Cmp(minGasPrice) < 0 {
-			am.logger.Warn().
-				Str("provided_gas", newGasPrice.Legacy.String()).
-				Str("min_gas", minGasPrice.String()).
-				Msg("Provided gas price is below recommended minimum, using minimum")
-			newGasPrice.Legacy = minGasPrice
-		}
-	}
-
-	am.logger.Debug().
-		Str("new_gas_price", newGasPrice.Legacy.String()).
-		Msg("Using gas price for replacement transaction")
-
-	// Update the gas price (this would trigger a new transaction with same nonce but higher gas)
-	account.LastGas = CopyGasPrice(newGasPrice)
-
-	// Reset pending tracking since we're sending a replacement
-	account.PendingCounter = 0
-
-	// In a real implementation, you would:
-	// 1. Get the confirmed nonce
-	// 2. Create a new transaction with same nonce but higher gas
-	// 3. Sign and send the transaction
-	// For now, we'll return a simulated hash
-	txHash := fmt.Sprintf("0xreplace%x", address.Bytes()[:6])
-
-	am.logger.Info().
-		Str("tx_hash", txHash).
-		Str("gas_price", newGasPrice.Legacy.String()).
-		Msg("Replacement transaction prepared")
-
-	return txHash, nil
-}
-
 // CancelStuckTransaction cancels a stuck pending transaction by sending a 0-value transaction to self
-func (am *AccountManager) CancelStuckTransaction(address common.Address) (string, error) {
-	am.mu.RLock()
-	account, exists := am.accounts[address]
-	am.mu.RUnlock()
-
-	if !exists {
-		return "", ErrAccountNotFound
-	}
+func (am *AccountManager) CancelStuckTransaction(account *Account) (string, error) {
 
 	account.mu.Lock()
 	defer account.mu.Unlock()
 
 	if account.State != Pending {
-		return "", fmt.Errorf("account %s is not in pending state (current: %s)", address.Hex(), account.State.String())
+		return "", fmt.Errorf("account %s is not in pending state (current: %s)", account.Address.Hex(), account.State.String())
 	}
 
 	if account.PendingCounter < am.config.PendingCycleTimeout {
 		return "", fmt.Errorf("account %s has only been pending for %d cycles (threshold: %d)",
-			address.Hex(), account.PendingCounter, am.config.PendingCycleTimeout)
+			account.Address.Hex(), account.PendingCounter, am.config.PendingCycleTimeout)
 	}
-
-	am.logger.Info().
-		Str("address", address.Hex()).
-		Int("pending_cycles", account.PendingCounter).
-		Msg("Cancelling stuck transaction")
 
 	// Get current network gas price
 	networkGasPrice, err := am.client.GetGasPrice(am.ctx)
@@ -847,12 +752,12 @@ func (am *AccountManager) CancelStuckTransaction(address common.Address) (string
 
 	// Create cancellation transaction (0 ETH to self with same nonce but higher gas)
 	tx := types.NewTransaction(
-		confirmedNonce, // Use same nonce as stuck transaction
-		address,        // Send to self
-		big.NewInt(0),  // 0 ETH value
-		21000,          // Standard gas limit for simple transfer
-		cancelGasPrice, // Higher gas price
-		nil,            // No data
+		confirmedNonce,  // Use same nonce as stuck transaction
+		account.Address, // Send to self
+		big.NewInt(0),   // 0 ETH value
+		21000,           // Standard gas limit for simple transfer
+		cancelGasPrice,  // Higher gas price
+		nil,             // No data
 	)
 
 	// Sign the transaction
@@ -874,17 +779,6 @@ func (am *AccountManager) CancelStuckTransaction(address common.Address) (string
 	if err != nil {
 		am.logger.Error().Err(err).Msg("Failed to send cancellation transaction")
 		return "", fmt.Errorf("failed to send cancellation transaction: %w", err)
-	}
-
-	am.logger.Info().
-		Str("tx_hash", txHash).
-		Str("gas_price", cancelGasPrice.String()).
-		Uint64("nonce", confirmedNonce).
-		Msg("Cancellation transaction sent successfully")
-
-	// Update gas price info
-	account.LastGas = &GasPrice{
-		Legacy: cancelGasPrice,
 	}
 
 	return txHash, nil

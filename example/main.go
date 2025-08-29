@@ -14,6 +14,7 @@ import (
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/joho/godotenv"
 	"github.com/khennati22/accountpool"
+	"github.com/rs/zerolog"
 )
 
 func main() {
@@ -29,7 +30,6 @@ func main() {
 	requestTimeoutStr := getEnvOrDefault("REQUEST_TIMEOUT", "30s")
 	usedCycleTimeout := getEnvIntOrDefault("USED_CYCLE_TIMEOUT", 2)
 	pendingCycleTimeout := getEnvIntOrDefault("PENDING_CYCLE_TIMEOUT", 10)
-	autoReplaceStuckTx := getEnvBoolOrDefault("AUTO_REPLACE_STUCK_TX", false)
 
 	// Parse update mode
 	var updateMode accountpool.UpdateMode
@@ -54,6 +54,14 @@ func main() {
 	// Create account pool
 	pool := accountpool.NewAccountPool()
 
+	logger := accountpool.NewLogger(accountpool.LoggerConfig{
+		Level:      zerolog.InfoLevel,
+		Output:     os.Stdout,
+		Pretty:     true,
+		TimeFormat: time.RFC3339,
+		Service:    "accountpool",
+	})
+
 	config := &accountpool.Config{
 		RPCUrl:              rpcUrl,
 		UpdateMode:          updateMode,
@@ -61,8 +69,7 @@ func main() {
 		RequestTimeout:      requestTimeout,
 		UsedCycleTimeout:    usedCycleTimeout,
 		PendingCycleTimeout: pendingCycleTimeout,
-		AutoReplaceStuckTx:  autoReplaceStuckTx,
-		Logger:              nil, // use default logger
+		Logger:              &logger,
 	}
 
 	ctx := context.Background()
@@ -71,18 +78,17 @@ func main() {
 	}
 	defer pool.Close()
 
-	fmt.Printf("✓ Pool initialized in %s mode\n", updateMode.String())
-
+	logger.Info().Msg("Pool initialized in " + updateMode.String() + " mode")
 	// Register callback to see updates
 	pool.RegisterUpdateCallback(func(acc *accountpool.Account) {
-		fmt.Printf("📊 Update Account %s: Balance=%s POL, Nonce=%d→%d UsedCounter=%d PendingCounter=%d\n",
-
-			acc.Address.Hex()[:10]+"...",
-			formatEther(acc.Balance),
-			acc.Nonce.Confirmed,
-			acc.Nonce.Pending,
-			acc.UsedCounter,
-			acc.PendingCounter)
+		logger.Info().
+			Str("address", acc.Address.Hex()).
+			Str("balance", formatEther(acc.Balance)).
+			Uint64("nonce_confirmed", acc.Nonce.Confirmed).
+			Uint64("nonce_pending", acc.Nonce.Pending).
+			Int("used_counter", acc.UsedCounter).
+			Int("pending_counter", acc.PendingCounter).
+			Msg("📊 Update Account")
 	})
 
 	// Get accounts from environment variables
@@ -101,39 +107,39 @@ func main() {
 
 	fmt.Printf("📝 Adding %d accounts from environment variables...\n", len(privateKeys))
 	if err := pool.AddAccounts(privateKeys); err != nil {
-		fmt.Printf("📝 Note: Some accounts failed validation: %v\n", err)
+		logger.Error().Msg("Some accounts failed validation: " + err.Error())
 	}
 
 	// Start monitoring in separate goroutine
 	if err := pool.StartMonitoring(ctx); err != nil {
-		log.Fatalf("Failed to start monitoring: %v", err)
+		logger.Fatal().Err(err).Msg("Failed to start monitoring")
 	}
 	defer pool.StopMonitoring()
 
-	fmt.Printf("📡 Started %s monitoring mode - waiting for update signals\n", updateMode.String())
+	logger.Info().Msg("Started " + updateMode.String() + " monitoring mode - waiting for update signals")
 
 	// For manual mode, we need to trigger updates manually
 	if updateMode == accountpool.UpdateModeManual {
 		// listen new header with new ethereum RPC client
 		client, err := ethclient.Dial(rpcUrl)
 		if err != nil {
-			log.Fatalf("Failed to dial Ethereum RPC client: %v", err)
+			logger.Fatal().Err(err).Msg("Failed to dial Ethereum RPC client")
 		}
 		defer client.Close()
 
 		headerChan := make(chan *types.Header)
 		sub, err := client.SubscribeNewHead(ctx, headerChan)
 		if err != nil {
-			log.Fatalf("Failed to subscribe to new headers: %v", err)
+			logger.Fatal().Err(err).Msg("Failed to subscribe to new headers")
 		}
 		defer sub.Unsubscribe()
 
 		// listen new header and trigger manual updates
 		for {
 			header := <-headerChan
-			fmt.Printf("🔔 New header: Block %s - triggering update\n", header.Number.String())
+			logger.Info().Msg("New header: Block " + header.Number.String() + " - triggering update")
 			if err := pool.TriggerUpdate(); err != nil {
-				log.Printf("Error triggering update: %v", err)
+				logger.Error().Err(err).Msg("Error triggering update")
 			}
 		}
 	} else {

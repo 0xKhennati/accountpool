@@ -93,7 +93,6 @@ type Config struct {
 	RequestTimeout      time.Duration                                    // Timeout for individual RPC requests to prevent hanging calls (default: 30 seconds)
 	UsedCycleTimeout    int                                              // Number of update cycles before auto-releasing stuck Used accounts back to Available (default: 2)
 	PendingCycleTimeout int                                              // Number of update cycles before flagging Pending transactions as stuck and eligible for replacement (default: 10)
-	AutoReplaceStuckTx  bool                                             // Whether to automatically replace stuck pending transactions with higher gas prices (default: false)
 	Logger              *zerolog.Logger                                  // Optional external logger instance - if nil, creates default logger with component="accountpool"
 }
 
