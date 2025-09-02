@@ -18,6 +18,12 @@ import (
 )
 
 func main() {
+
+	// Load environment variables from .env file
+	if err := godotenv.Load(); err != nil {
+		log.Fatalf("Could not load .env file: %v", err)
+	}
+
 	// Get configuration from environment variables
 	rpcUrl := getEnvOrDefault("RPC_URL", "ws://localhost:8548")
 	chainIDStr := getEnvOrDefault("CHAIN_ID", "1") // Default to Ethereum mainnet
@@ -45,11 +51,6 @@ func main() {
 
 	logger.Info().Msg("Main logger level: " + strconv.Itoa(mainLoggerLevel))
 	logger.Info().Msg("Account pool logger level: " + strconv.Itoa(accountPoolLoggerLevel))
-
-	// Load environment variables from .env file
-	if err := godotenv.Load(); err != nil {
-		logger.Warn().Err(err).Msg("Could not load .env file")
-	}
 
 	// Parse chain ID
 	chainID, success := new(big.Int).SetString(chainIDStr, 10)
