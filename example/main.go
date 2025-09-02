@@ -29,7 +29,8 @@ func main() {
 	mainLoggerLevel := getEnvIntOrDefault("MAIN_LOGGER_LEVEL", 1)
 	accountPoolLoggerLevel := getEnvIntOrDefault("ACCOUNT_POOL_LOGGER_LEVEL", 0)
 
-	logger := zerolog.New(os.Stdout).
+	consoleOutput := zerolog.ConsoleWriter{Out: os.Stdout, NoColor: false}
+	logger := zerolog.New(consoleOutput).
 		Level(zerolog.Level(mainLoggerLevel)).
 		With().
 		Timestamp().
