@@ -42,6 +42,10 @@ func main() {
 		With().
 		Str("component", "accountpool").
 		Logger()
+
+	logger.Info().Msg("Main logger level: " + strconv.Itoa(mainLoggerLevel))
+	logger.Info().Msg("Account pool logger level: " + strconv.Itoa(accountPoolLoggerLevel))
+
 	// Load environment variables from .env file
 	if err := godotenv.Load(); err != nil {
 		logger.Warn().Err(err).Msg("Could not load .env file")
