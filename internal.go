@@ -162,7 +162,7 @@ func (am *AccountManager) AddAccounts(privateKeys []string) error {
 	am.updateSortedAccounts()
 	am.mu.Unlock()
 
-	am.logger.Debug().Int("count", len(validatedAccounts)).Msg("loaded accounts")
+	am.logger.Info().Int("count", len(validatedAccounts)).Msg("loaded accounts")
 	// Initial update of account states
 	return am.UpdateAccountStates(am.ctx)
 }

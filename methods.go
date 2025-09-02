@@ -252,7 +252,7 @@ func (am *AccountManager) UpdateAccountStates(ctx context.Context) error {
 
 				// Check if transaction is stuck (pending too long)
 				if account.PendingCounter >= am.config.PendingCycleTimeout {
-					am.logger.Debug().
+					am.logger.Warn().
 						Str("address", account.Address.Hex()).
 						Int("pending_cycles", account.PendingCounter).
 						Msg("Pending transaction stuck")
@@ -270,10 +270,9 @@ func (am *AccountManager) UpdateAccountStates(ctx context.Context) error {
 				callback(account)
 			}
 		}
-
-		if len(shouldCancelStuckTransactions) > 0 {
-			go am.CancelStuckTransactions(shouldCancelStuckTransactions...)
-		}
+	}
+	if len(shouldCancelStuckTransactions) > 0 {
+		go am.CancelStuckTransactions(shouldCancelStuckTransactions...)
 	}
 
 	return nil
