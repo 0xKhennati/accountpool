@@ -34,27 +34,29 @@ func (as AccountState) String() string {
 	}
 }
 
-// GasPrice represents gas pricing for both legacy and EIP1559 transactions
-type GasPrice struct {
-	Legacy         *big.Int // Gas price in wei for Type 0 (legacy) transactions - single price for all gas
-	MaxFee         *big.Int // Maximum fee per gas in wei for Type 2 (EIP1559) transactions - total fee cap
-	MaxPriorityFee *big.Int // Maximum priority fee per gas in wei for Type 2 (EIP1559) transactions - miner tip
-}
-
-// Account represents a single Ethereum account with its current state
+// Account represents a single Ethereum account with its current state.
+// Fields are ordered for optimal memory alignment (8-byte aligned fields first).
 type Account struct {
-	Address    common.Address    // Ethereum address derived from the private key (e.g., 0x742d35Cc6634C0532925a3b8D5c4c9c)
+	// 8-byte aligned fields (pointers and uint64)
 	PrivateKey *ecdsa.PrivateKey // Private key for signing transactions - kept in memory for fast access
-	State      AccountState      // Current state: Available, Used, or Pending - controls account selection logic
 	Balance    *big.Int          // Current ETH balance in wei - updated on each blockchain sync
-	Nonce      struct {          // Transaction nonce tracking for proper transaction ordering
+
+	// Nonce tracking for proper transaction ordering
+	Nonce struct {
 		Confirmed uint64 // Last confirmed nonce on blockchain - used for new transactions
 		Pending   uint64 // Highest pending nonce in mempool - tracks unconfirmed transactions
 	}
-	LastGas        *GasPrice    // Gas price of the last transaction sent by this account - cleared when account becomes Available
+
+	// 8-byte aligned: mutex
+	mu sync.RWMutex // Read-write mutex for thread-safe access to account fields during concurrent operations
+
+	// 20-byte aligned: Ethereum address
+	Address common.Address // Ethereum address derived from the private key (e.g., 0x742d35Cc6634C0532925a3b8D5c4c9c)
+
+	// 4-byte aligned fields (int and enums)
 	UsedCounter    int          // Counter for how many update cycles the account has been in Used state - auto-releases stuck Used accounts
 	PendingCounter int          // Counter for how many update cycles the account has been Pending - detects stuck transactions
-	mu             sync.RWMutex // Read-write mutex for thread-safe access to account fields during concurrent operations
+	State          AccountState // Current state: Available, Used, or Pending - controls account selection logic
 }
 
 // UpdateMode defines how account states are updated
@@ -107,27 +109,21 @@ type AccountUpdate struct {
 
 // SelectionCriteria defines parameters for account selection
 type SelectionCriteria struct {
-	Count        int            // Number of accounts to select (e.g., 5 for 5 parallel transactions)
-	Identifiers  []string       // String identifiers for consistent account selection across multiple bots (hashed for deterministic selection)
-	MinBalance   *big.Int       // Minimum balance required in wei (accounts below this are excluded)
-	MaxGasPrice  *GasPrice      // Maximum gas price filter (accounts with higher LastGas are excluded)
-	PreferStates []AccountState // Preferred account states in priority order (e.g., [Available, Pending])
+	Count       int      // Number of accounts to select (e.g., 5 for 5 parallel transactions)
+	Identifiers []string // String identifiers for consistent account selection across multiple bots (hashed for deterministic selection)
+	MinBalance  *big.Int // Minimum balance required in wei (accounts below this are excluded)
 }
 
 // AccountPool interface defines the methods that must be implemented
 type AccountPool interface {
 	// Initialization and configuration
 	Initialize(ctx context.Context, config *Config) error
-	AddAccounts(privateKeys, addresses []string) error
+	AddAccounts(privateKeys []string) error
 
 	// Account state management
 	GetAccounts(criteria SelectionCriteria) ([]*Account, error)
 	ReleaseAccounts(addresses []common.Address) error
 	UpdateAccountStates(ctx context.Context) error
-
-	// Gas price tracking
-	UpdateAccountGasPrice(address common.Address, gasPrice *GasPrice) error
-	GetLastGasPrice(address common.Address) (*GasPrice, error)
 
 	// State queries
 	GetAccountState(address common.Address) (AccountState, error)
@@ -138,7 +134,7 @@ type AccountPool interface {
 	// Monitoring and events
 	StartMonitoring(ctx context.Context) error
 	StopMonitoring() error
-	RegisterUpdateCallback(func(*AccountUpdate))
+	RegisterUpdateCallback(callback UpdateCallback)
 
 	// Manual update control (only for UpdateModeManual)
 	GetUpdateChannel() chan<- struct{}
@@ -146,7 +142,6 @@ type AccountPool interface {
 
 	// Stuck transaction management
 	GetStuckPendingAccounts() ([]*Account, error)
-	ReplaceStuckTransaction(address common.Address, newGasPrice *GasPrice) (string, error)
 	CancelStuckTransaction(address common.Address) (string, error)
 
 	// Cleanup

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/joho/godotenv"
@@ -17,31 +18,6 @@ import (
 )
 
 func main() {
-
-	logger := accountpool.NewLogger(accountpool.LoggerConfig{
-		Level:      zerolog.InfoLevel,
-		Output:     os.Stdout,
-		Pretty:     true,
-		TimeFormat: time.RFC3339,
-		Service:    "arbitrage-bot",
-	})
-	// logger := zerolog.New(os.Stdout).
-	// 	Level(zerolog.InfoLevel).
-	// 	With().
-	// 	Timestamp().
-	// 	Str("service", "arbitrage-bot").
-	// 	Logger()
-
-	accountPoolLogger := logger.
-		Level(zerolog.DebugLevel). // Different level!
-		With().
-		Str("component", "accountpool").
-		Logger()
-	// Load environment variables from .env file
-	if err := godotenv.Load(); err != nil {
-		logger.Warn().Err(err).Msg("Could not load .env file")
-	}
-
 	// Get configuration from environment variables
 	rpcUrl := getEnvOrDefault("RPC_URL", "ws://localhost:8548")
 	chainIDStr := getEnvOrDefault("CHAIN_ID", "1") // Default to Ethereum mainnet
@@ -50,6 +26,25 @@ func main() {
 	requestTimeoutStr := getEnvOrDefault("REQUEST_TIMEOUT", "30s")
 	usedCycleTimeout := getEnvIntOrDefault("USED_CYCLE_TIMEOUT", 2)
 	pendingCycleTimeout := getEnvIntOrDefault("PENDING_CYCLE_TIMEOUT", 10)
+	mainLoggerLevel := getEnvIntOrDefault("MAIN_LOGGER_LEVEL", 1)
+	accountPoolLoggerLevel := getEnvIntOrDefault("ACCOUNT_POOL_LOGGER_LEVEL", 0)
+
+	logger := zerolog.New(os.Stdout).
+		Level(zerolog.Level(mainLoggerLevel)).
+		With().
+		Timestamp().
+		Str("service", "arbitrage-bot").
+		Logger()
+
+	accountPoolLogger := logger.
+		Level(zerolog.Level(accountPoolLoggerLevel)).
+		With().
+		Str("component", "accountpool").
+		Logger()
+	// Load environment variables from .env file
+	if err := godotenv.Load(); err != nil {
+		logger.Warn().Err(err).Msg("Could not load .env file")
+	}
 
 	// Parse chain ID
 	chainID, success := new(big.Int).SetString(chainIDStr, 10)
@@ -167,9 +162,63 @@ func main() {
 			}
 		}
 	} else {
-		// For automatic or timer mode, just wait
+		// For automatic or timer mode, just wait a bit then demonstrate GetAccounts
+		time.Sleep(3 * time.Second)
+		demonstrateGetAccounts(pool, logger)
 		select {}
 	}
+}
+
+// demonstrateGetAccounts shows proper v0.1.0 usage - ONE BY ONE calls only
+func demonstrateGetAccounts(pool *accountpool.AccountManager, logger zerolog.Logger) {
+	logger.Info().Msg("=== Demonstrating GetAccounts v0.1.0 - Sequential Usage ===")
+
+	// CORRECT: Call GetAccounts one by one, never concurrently
+	criteria := accountpool.SelectionCriteria{
+		Count:       2,                                              // Request 2 accounts
+		Identifiers: []string{"demo_tx_1", "arbitrage_opportunity"}, // Deterministic selection
+		MinBalance:  big.NewInt(1000000000000000),                   // 0.001 ETH minimum
+	}
+
+	// First call
+	accounts1, err := pool.GetAccounts(criteria)
+	if err != nil {
+		logger.Error().Err(err).Msg("Failed to get accounts (first call)")
+		return
+	}
+	logger.Info().Int("count", len(accounts1)).Msg("✅ First GetAccounts call successful")
+
+	// Wait a bit, then make second call (still sequential)
+	time.Sleep(1 * time.Second)
+
+	criteria2 := accountpool.SelectionCriteria{
+		Count:       1,
+		Identifiers: []string{"demo_tx_2", "different_opportunity"},
+		MinBalance:  big.NewInt(1000000000000000),
+	}
+
+	// Second call - still sequential, not concurrent
+	accounts2, err := pool.GetAccounts(criteria2)
+	if err != nil {
+		logger.Error().Err(err).Msg("Failed to get accounts (second call)")
+		return
+	}
+	logger.Info().Int("count", len(accounts2)).Msg("✅ Second GetAccounts call successful")
+
+	// Release accounts back to Available state
+	var addresses1, addresses2 []common.Address
+	for _, acc := range accounts1 {
+		addresses1 = append(addresses1, acc.Address)
+	}
+	for _, acc := range accounts2 {
+		addresses2 = append(addresses2, acc.Address)
+	}
+
+	pool.ReleaseAccounts(addresses1)
+	pool.ReleaseAccounts(addresses2)
+	logger.Info().Msg("✅ Released all accounts back to Available state")
+
+	logger.Info().Msg("=== v0.1.0 Demo Complete - Remember: ONE BY ONE calls only! ===")
 }
 
 func formatEther(wei *big.Int) string {
