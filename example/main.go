@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"math/big"
 	"os"
@@ -49,8 +50,12 @@ func main() {
 		Str("component", "accountpool").
 		Logger()
 
-	logger.Info().Msg("Main logger level: " + strconv.Itoa(mainLoggerLevel))
-	logger.Info().Msg("Account pool logger level: " + strconv.Itoa(accountPoolLoggerLevel))
+	// Test what levels are actually active by trying to log at each level
+	fmt.Println("=== Testing Main Logger Levels ===")
+	testLoggerLevels("Main Logger", logger)
+
+	fmt.Println("\n=== Testing Account Pool Logger Levels ===")
+	testLoggerLevels("Account Pool Logger", accountPoolLogger)
 
 	// Parse chain ID
 	chainID, success := new(big.Int).SetString(chainIDStr, 10)
@@ -81,6 +86,9 @@ func main() {
 	// Create account pool
 	pool := accountpool.NewAccountPool()
 
+	// Check if we should use custom eth_getAccountsData (for local node)
+	useCustomRPC := getEnvBoolOrDefault("USE_CUSTOM_RPC", false)
+
 	config := &accountpool.Config{
 		RPCUrl:              rpcUrl,
 		ChainID:             chainID,
@@ -89,7 +97,14 @@ func main() {
 		RequestTimeout:      requestTimeout,
 		UsedCycleTimeout:    usedCycleTimeout,
 		PendingCycleTimeout: pendingCycleTimeout,
+		UseCustomRPC:        useCustomRPC,
 		Logger:              &accountPoolLogger,
+	}
+
+	if useCustomRPC {
+		logger.Info().Msg("Using custom eth_getAccountsData method (1 call for all accounts)")
+	} else {
+		logger.Info().Msg("Using standard RPC methods (600 calls for 200 accounts)")
 	}
 
 	ctx := context.Background()
@@ -256,4 +271,41 @@ func getEnvBoolOrDefault(key string, defaultValue bool) bool {
 		}
 	}
 	return defaultValue
+}
+
+// testLoggerLevels tests what log levels are actually active for a logger
+func testLoggerLevels(name string, logger zerolog.Logger) {
+	fmt.Printf("Testing %s:\n", name)
+
+	// Test each level to see which ones actually output
+	levels := []struct {
+		level zerolog.Level
+		name  string
+	}{
+		{zerolog.TraceLevel, "TRACE"},
+		{zerolog.DebugLevel, "DEBUG"},
+		{zerolog.InfoLevel, "INFO"},
+		{zerolog.WarnLevel, "WARN"},
+		{zerolog.ErrorLevel, "ERROR"},
+	}
+
+	for _, l := range levels {
+		// Create a test message at this level
+		event := logger.WithLevel(l.level)
+		if event.Enabled() {
+			fmt.Printf("  ✅ %s level is ENABLED\n", l.name)
+		} else {
+			fmt.Printf("  ❌ %s level is DISABLED\n", l.name)
+		}
+	}
+
+	// Determine the effective minimum level
+	effectiveLevel := "UNKNOWN"
+	for _, l := range levels {
+		if logger.WithLevel(l.level).Enabled() {
+			effectiveLevel = l.name
+			break
+		}
+	}
+	fmt.Printf("  🎯 Effective minimum level: %s\n", effectiveLevel)
 }

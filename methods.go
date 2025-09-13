@@ -134,21 +134,79 @@ func (am *AccountManager) UpdateAccountStates(ctx context.Context) error {
 	var updates []*AccountUpdate
 	var err error
 
-	// Use custom update function if provided
-	if am.config.CustomUpdateFunc != nil {
-		updates, err = am.config.CustomUpdateFunc(addresses)
+	if am.config.UseCustomRPC {
+		// Use custom eth_getAccountsData method (1 call for all accounts)
+		accountsData, err := am.client.GetAccountsData(ctx, addresses)
 		if err != nil {
-			return NewAccountPoolError(ErrTypeRPCFailure, "custom update function failed", err)
+			return NewAccountPoolError(ErrTypeRPCFailure, "custom eth_getAccountsData failed", err)
+		}
+
+		// Convert AccountData to AccountUpdate format
+		am.logger.Debug().Int("accounts", len(accountsData)).Msg("Using custom eth_getAccountsData method")
+		updates = make([]*AccountUpdate, 0, len(accountsData))
+		for _, data := range accountsData {
+			// Convert hexutil types back to native Go types
+			var balance *big.Int
+			if data.Balance != nil {
+				balance = (*big.Int)(data.Balance)
+			}
+
+			var nonce uint64
+			if data.Nonce != nil {
+				nonce = uint64(*data.Nonce)
+			}
+
+			var pendingNonce uint64
+			if data.PendingNonce != nil {
+				pendingNonce = uint64(*data.PendingNonce)
+			}
+
+			updates = append(updates, &AccountUpdate{
+				Address:      data.Account,
+				Balance:      balance,
+				Nonce:        nonce,
+				PendingNonce: pendingNonce,
+			})
 		}
 	} else {
-		// Use batch RPC client if available
+		// Use standard RPC methods (600 calls for 200 accounts)
+		// Method 1: Try batch RPC calls first
 		if batchClient, ok := am.client.(*EthereumRPCClient); ok {
 			updates, err = batchClient.BatchGetAccountInfo(ctx, addresses)
 			if err != nil {
-				return fmt.Errorf("batch update failed: %w", err)
+				am.logger.Debug().Err(err).Msg("Batch RPC failed, falling back to individual calls")
+
+				// Method 2: Fallback to individual calls
+				updates = make([]*AccountUpdate, 0, len(addresses))
+				for _, addr := range addresses {
+					balance, err := am.client.GetBalance(ctx, addr)
+					if err != nil {
+						am.logger.Error().Err(err).Str("address", addr.Hex()).Msg("Failed to get balance")
+						continue
+					}
+
+					nonce, err := am.client.GetNonce(ctx, addr)
+					if err != nil {
+						am.logger.Error().Err(err).Str("address", addr.Hex()).Msg("Failed to get nonce")
+						continue
+					}
+
+					pendingNonce, err := am.client.GetPendingNonce(ctx, addr)
+					if err != nil {
+						am.logger.Error().Err(err).Str("address", addr.Hex()).Msg("Failed to get pending nonce")
+						continue
+					}
+
+					updates = append(updates, &AccountUpdate{
+						Address:      addr,
+						Balance:      balance,
+						Nonce:        nonce,
+						PendingNonce: pendingNonce,
+					})
+				}
 			}
 		} else {
-			// Fallback to individual calls
+			// Direct individual calls if not EthereumRPCClient
 			updates = make([]*AccountUpdate, 0, len(addresses))
 			for _, addr := range addresses {
 				balance, err := am.client.GetBalance(ctx, addr)

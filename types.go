@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/rs/zerolog"
 )
 
@@ -85,18 +86,26 @@ func (um UpdateMode) String() string {
 	}
 }
 
+// AccountData represents account data returned from eth_getAccountsData RPC call
+type AccountData struct {
+	Account      common.Address  `json:"account"`      // The account address
+	Nonce        *hexutil.Uint64 `json:"nonce"`        // Current confirmed nonce (latest block)
+	PendingNonce *hexutil.Uint64 `json:"pendingNonce"` // Pending nonce (including pending transactions)
+	Balance      *hexutil.Big    `json:"balance"`      // Account balance in wei
+}
+
 // Config holds the configuration for the account pool
 type Config struct {
-	RPCUrl              string                                           // Ethereum RPC URL (supports http://, https://, ws://, wss://) - e.g., "https://mainnet.infura.io/v3/KEY"
-	ChainID             *big.Int                                         // Blockchain chain ID for EIP-155 transaction signing (1=Ethereum, 137=Polygon, 56=BSC)
-	UpdateMode          UpdateMode                                       // How to trigger account updates: Automatic (WebSocket), Manual (channel), or Timer (interval)
-	UpdateInterval      time.Duration                                    // Time interval for timer mode updates and fallback when WebSocket fails (default: 12 seconds)
-	CustomUpdateFunc    func([]common.Address) ([]*AccountUpdate, error) // Optional batch function to update multiple accounts in one call - more efficient than individual RPC calls
-	MaxRetries          int                                              // Maximum number of retry attempts for failed RPC calls (default: 3)
-	RequestTimeout      time.Duration                                    // Timeout for individual RPC requests to prevent hanging calls (default: 5 seconds) using local node is recommended
-	UsedCycleTimeout    int                                              // Number of update cycles before auto-releasing stuck Used accounts back to Available (default: 2)
-	PendingCycleTimeout int                                              // Number of update cycles before flagging Pending transactions as stuck and eligible for replacement (default: 10)
-	Logger              *zerolog.Logger                                  // Optional external logger instance - if nil, creates default logger with component="accountpool"
+	RPCUrl              string          // Ethereum RPC URL (supports http://, https://, ws://, wss://) - e.g., "https://mainnet.infura.io/v3/KEY"
+	ChainID             *big.Int        // Blockchain chain ID for EIP-155 transaction signing (1=Ethereum, 137=Polygon, 56=BSC)
+	UpdateMode          UpdateMode      // How to trigger account updates: Automatic (WebSocket), Manual (channel), or Timer (interval)
+	UpdateInterval      time.Duration   // Time interval for timer mode updates and fallback when WebSocket fails (default: 12 seconds)
+	MaxRetries          int             // Maximum number of retry attempts for failed RPC calls (default: 3)
+	RequestTimeout      time.Duration   // Timeout for individual RPC requests to prevent hanging calls (default: 5 seconds) using local node is recommended
+	UsedCycleTimeout    int             // Number of update cycles before auto-releasing stuck Used accounts back to Available (default: 2)
+	PendingCycleTimeout int             // Number of update cycles before flagging Pending transactions as stuck and eligible for replacement (default: 10)
+	UseCustomRPC        bool            // Use custom eth_getAccountsData RPC method (1 call) instead of standard methods (600 calls) - only works with local nodes that support this method
+	Logger              *zerolog.Logger // Optional external logger instance - if nil, creates default logger with component="accountpool"
 }
 
 // AccountUpdate represents the update data for an account
@@ -156,6 +165,10 @@ type EthereumClient interface {
 	GetBlockNumber(ctx context.Context) (uint64, error)
 	GetGasPrice(ctx context.Context) (*big.Int, error)
 	SendRawTransaction(ctx context.Context, signedTx []byte) (string, error)
+
+	// Batch method to get all account data in one RPC call - much more efficient
+	GetAccountsData(ctx context.Context, addresses []common.Address) ([]*AccountData, error)
+
 	Close() error
 }
 

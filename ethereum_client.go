@@ -239,3 +239,20 @@ func (c *EthereumRPCClient) SubscribeNewHead(ctx context.Context) (ethereum.Subs
 
 	return sub, headers, nil
 }
+
+// GetAccountsData fetches all account data in one batch RPC call using custom eth_getAccountsData method
+// This is much more efficient than making individual calls for nonce, pending nonce, and balance
+func (c *EthereumRPCClient) GetAccountsData(ctx context.Context, addresses []common.Address) ([]*AccountData, error) {
+	if len(addresses) == 0 {
+		return []*AccountData{}, nil
+	}
+
+	// Call the custom eth_getAccountsData RPC method
+	var result []*AccountData
+	err := c.rpcClient.CallContext(ctx, &result, "eth_getAccountsData", addresses)
+	if err != nil {
+		return nil, NewAccountPoolError(ErrTypeRPCFailure, "failed to get accounts data", err)
+	}
+
+	return result, nil
+}
