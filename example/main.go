@@ -6,8 +6,10 @@ import (
 	"log"
 	"math/big"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -155,8 +157,15 @@ func main() {
 	}
 	defer pool.StopMonitoring()
 
+	// Set up graceful shutdown
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
+
 	// For manual mode, we need to trigger updates manually
 	if updateMode == accountpool.UpdateModeManual {
+		logger.Info().Msg("Running in manual mode - listening for new blocks...")
+		logger.Info().Msg("Press Ctrl+C to exit and see GetAccounts demonstration")
+
 		// listen new header with new ethereum RPC client
 		client, err := ethclient.Dial(rpcUrl)
 		if err != nil {
@@ -173,20 +182,31 @@ func main() {
 
 		// listen new header and trigger manual updates
 		for {
-			header := <-headerChan
-			logger.Info().
-				Uint64("block_number", header.Number.Uint64()).
-				Msg("New header - triggering update")
+			select {
+			case header := <-headerChan:
+				logger.Info().
+					Uint64("block_number", header.Number.Uint64()).
+					Msg("New header - triggering update")
 
-			if err := pool.TriggerUpdate(); err != nil {
-				logger.Error().Err(err).Msg("Error triggering update")
+				if err := pool.TriggerUpdate(); err != nil {
+					logger.Error().Err(err).Msg("Error triggering update")
+				}
+
+			case <-sigChan:
+				logger.Info().Msg("Received shutdown signal, demonstrating GetAccounts...")
+				demonstrateGetAccounts(pool, logger)
+				return
 			}
 		}
 	} else {
 		// For automatic or timer mode, just wait a bit then demonstrate GetAccounts
+		logger.Info().Msg("Running in automatic/timer mode - waiting for updates...")
 		time.Sleep(3 * time.Second)
 		demonstrateGetAccounts(pool, logger)
-		select {}
+
+		// Wait for shutdown signal
+		<-sigChan
+		logger.Info().Msg("Received shutdown signal, exiting...")
 	}
 }
 
