@@ -96,16 +96,16 @@ type AccountData struct {
 
 // Config holds the configuration for the account pool
 type Config struct {
-	RPCUrl              string          // Ethereum RPC URL (supports http://, https://, ws://, wss://) - e.g., "https://mainnet.infura.io/v3/KEY"
-	ChainID             *big.Int        // Blockchain chain ID for EIP-155 transaction signing (1=Ethereum, 137=Polygon, 56=BSC)
-	UpdateMode          UpdateMode      // How to trigger account updates: Automatic (WebSocket), Manual (channel), or Timer (interval)
-	UpdateInterval      time.Duration   // Time interval for timer mode updates and fallback when WebSocket fails (default: 12 seconds)
-	MaxRetries          int             // Maximum number of retry attempts for failed RPC calls (default: 3)
-	RequestTimeout      time.Duration   // Timeout for individual RPC requests to prevent hanging calls (default: 5 seconds) using local node is recommended
-	UsedCycleTimeout    int             // Number of update cycles before auto-releasing stuck Used accounts back to Available (default: 2)
-	PendingCycleTimeout int             // Number of update cycles before flagging Pending transactions as stuck and eligible for replacement (default: 10)
-	UseCustomRPC        bool            // Use custom eth_getAccountsData RPC method (1 call) instead of standard methods (600 calls) - only works with local nodes that support this method
-	Logger              *zerolog.Logger // Optional external logger instance - if nil, creates default logger with component="accountpool"
+	RPCUrl               string          // Ethereum RPC URL (supports http://, https://, ws://, wss://) - e.g., "https://mainnet.infura.io/v3/KEY"
+	ChainID              *big.Int        // Blockchain chain ID for EIP-155 transaction signing (1=Ethereum, 137=Polygon, 56=BSC)
+	UpdateMode           UpdateMode      // How to trigger account updates: Automatic (WebSocket), Manual (channel), or Timer (interval)
+	UpdateInterval       time.Duration   // Time interval for timer mode updates and fallback when WebSocket fails (default: 12 seconds)
+	MaxRetries           int             // Maximum number of retry attempts for failed RPC calls (default: 3)
+	RequestTimeout       time.Duration   // Timeout for individual RPC requests to prevent hanging calls (default: 5 seconds) using local node is recommended
+	UsedCycleTimeout     int             // Number of update cycles before auto-releasing stuck Used accounts back to Available (default: 2)
+	PendingCycleTimeout  int             // Number of update cycles before flagging Pending transactions as stuck and eligible for replacement (default: 10)
+	UseCustomRPCFunction bool            // Use custom eth_getAccountsData RPC method (1 call) instead of standard methods (600 calls) - only works with local nodes that support this method
+	Logger               *zerolog.Logger // Optional external logger instance - if nil, creates default logger with component="accountpool"
 }
 
 // AccountUpdate represents the update data for an account

@@ -134,7 +134,7 @@ func (am *AccountManager) UpdateAccountStates(ctx context.Context) error {
 	var updates []*AccountUpdate
 	var err error
 
-	if am.config.UseCustomRPC {
+	if am.config.UseCustomRPCFunction {
 		// Use custom eth_getAccountsData method (1 call for all accounts)
 		accountsData, err := am.client.GetAccountsData(ctx, addresses)
 		if err != nil {

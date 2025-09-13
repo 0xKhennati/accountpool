@@ -87,21 +87,21 @@ func main() {
 	pool := accountpool.NewAccountPool()
 
 	// Check if we should use custom eth_getAccountsData (for local node)
-	useCustomRPC := getEnvBoolOrDefault("USE_CUSTOM_RPC", false)
+	useCustomRPCFunction := getEnvBoolOrDefault("USE_CUSTOM_RPC_FUNCTION", false)
 
 	config := &accountpool.Config{
-		RPCUrl:              rpcUrl,
-		ChainID:             chainID,
-		UpdateMode:          updateMode,
-		MaxRetries:          maxRetries,
-		RequestTimeout:      requestTimeout,
-		UsedCycleTimeout:    usedCycleTimeout,
-		PendingCycleTimeout: pendingCycleTimeout,
-		UseCustomRPC:        useCustomRPC,
-		Logger:              &accountPoolLogger,
+		RPCUrl:               rpcUrl,
+		ChainID:              chainID,
+		UpdateMode:           updateMode,
+		MaxRetries:           maxRetries,
+		RequestTimeout:       requestTimeout,
+		UsedCycleTimeout:     usedCycleTimeout,
+		PendingCycleTimeout:  pendingCycleTimeout,
+		UseCustomRPCFunction: useCustomRPCFunction,
+		Logger:               &accountPoolLogger,
 	}
 
-	if useCustomRPC {
+	if useCustomRPCFunction {
 		logger.Info().Msg("Using custom eth_getAccountsData method (1 call for all accounts)")
 	} else {
 		logger.Info().Msg("Using standard RPC methods (600 calls for 200 accounts)")
