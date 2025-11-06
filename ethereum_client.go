@@ -2,6 +2,7 @@ package accountpool
 
 import (
 	"context"
+	"fmt"
 	"math/big"
 	"strings"
 	"time"
@@ -252,6 +253,21 @@ func (c *EthereumRPCClient) GetAccountsData(ctx context.Context, addresses []com
 	err := c.rpcClient.CallContext(ctx, &result, "eth_getAccountsData", addresses)
 	if err != nil {
 		return nil, NewAccountPoolError(ErrTypeRPCFailure, "failed to get accounts data", err)
+	}
+
+	// Debug: Log the response size and first few accounts
+	if len(result) > 0 {
+		fmt.Printf("DEBUG: eth_getAccountsData returned %d accounts\n", len(result))
+		if len(result) <= 3 {
+			for i, acc := range result {
+				fmt.Printf("  Account %d: %s, nonce: %v, pending: %v, balance: %v\n",
+					i, acc.Account.Hex(), acc.Nonce, acc.PendingNonce, acc.Balance)
+			}
+		} else {
+			fmt.Printf("  First account: %s, nonce: %v, pending: %v, balance: %v\n",
+				result[0].Account.Hex(), result[0].Nonce, result[0].PendingNonce, result[0].Balance)
+			fmt.Printf("  ... and %d more accounts\n", len(result)-1)
+		}
 	}
 
 	return result, nil

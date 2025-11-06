@@ -160,6 +160,12 @@ func (am *AccountManager) AddAccounts(privateKeys []string) error {
 
 	// Update sorted accounts for efficient deterministic selection
 	am.updateSortedAccounts()
+
+	// log the accounts
+	for index, account := range validatedAccounts {
+		am.logger.Info().Int("index", index).Str("address", account.Address.Hex()).Msg("sorted accounts")
+	}
+
 	am.mu.Unlock()
 
 	am.logger.Info().Int("count", len(validatedAccounts)).Msg("loaded accounts")
