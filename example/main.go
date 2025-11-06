@@ -12,11 +12,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/0xKhennati/accountpool"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/joho/godotenv"
-	"github.com/khennati22/accountpool"
 	"github.com/rs/zerolog"
 )
 

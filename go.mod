@@ -1,4 +1,4 @@
-module github.com/khennati22/accountpool
+module github.com/0xKhennati/accountpool
 
 go 1.21
 
