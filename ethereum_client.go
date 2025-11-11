@@ -257,7 +257,7 @@ func (c *EthereumRPCClient) GetAccountsData(ctx context.Context, addresses []com
 
 	// Debug: Log the response size and first few accounts
 	if len(result) > 0 {
-		fmt.Printf("DEBUG: eth_getAccountsData returned %d accounts\n", len(result))
+		// fmt.Printf("DEBUG: eth_getAccountsData returned %d accounts\n", len(result))
 		if len(result) <= 3 {
 			for i, acc := range result {
 				fmt.Printf("  Account %d: %s, nonce: %v, pending: %v, balance: %v\n",
